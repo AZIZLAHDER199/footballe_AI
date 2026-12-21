@@ -1,0 +1,64 @@
+# Python environments and caches
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Local credentials and keys
+.env
+.env.*
+!.env.example
+!.env.*.example
+credentials.json
+service-account*.json
+secrets.*
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local datasets, training outputs, and generated artifacts
+/datasets/
+/data/
+original/
+outputs/
+runs/
+wandb/
+mlruns/
+tensorboard/
+.cache/
+cache/
+logs/
+*.log
+*.tmp
+*.temp
+*.part
+*.bak
+*.swp
+*~
+.DS_Store
+
+# Footage and generated video
+*.mp4
+*.m4v
+*.mov
+*.avi
+*.mkv
+*.webm
+*.mpeg
+*.mpg
+
+# Large model weights/exports; use Git LFS explicitly if they must be versioned
+*.pt
+*.onnx
+
+# Keep placeholder files that document where local assets belong
+!/input_videos/put_input_video_here.txt
+!/models/put_models_here.txt

@@ -1,0 +1,8 @@
+models:
+  - name: best-yolo
+    role: player
+    file: models/best.pt
+    classes: [ball, goalkeeper, player, referee]
+    input_size: 1280
+    threshold: 0.25
+    enabled: true
