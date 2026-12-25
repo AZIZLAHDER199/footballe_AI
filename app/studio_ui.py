@@ -52,6 +52,8 @@ class Studio:
                 with box("privacy"):
                     ui.icon("lock_outline",size="18px")
                     text("Local")
+                    self.processor=button("Test…",self.panels.compute.device,"developer_board","device","railbtn",
+                                          "Appareil de calcul").props("stack")
             with box("workspace"):
                 self.toolbar()
                 with box("workspace-grid"):

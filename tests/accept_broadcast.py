@@ -30,6 +30,8 @@ def check():
                 response=client.post('/api/import?mode=tv&fast=false',files={"file":("Match TV - 2 min.mp4",f,"video/mp4")})
             response.raise_for_status()
             key=response.json()["key"]
+            if response.json()["state"]=="choice":  # no usable GPU, this run stays local
+                client.post('/api/match/'+key+'/start',json={"device":"cpu"}).raise_for_status()
             data=dict(key=key,started=time.time(),source_sha256=digest(SRC),sample="WmpjORoKSjA 60–180 s")
             studio.save(RECORD,data)
         print("Analysis",key,flush=True)

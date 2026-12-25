@@ -25,6 +25,7 @@ from app.calibration import LANDMARKS,manual
 from app.inputs import youtube_id
 from app.live import lightweight,stream
 from app.deployment import settings,active_model
+from app import colab_job,device
 
 ROOT=Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -37,6 +38,7 @@ DEMO_MEDIA=ROOT/"sample/demo_10min.mp4"
 api=FastAPI(title="Onze • Football AI",docs_url=None,redoc_url=None)
 api.add_middleware(TrustedHostMiddleware,allowed_hosts=["127.0.0.1","localhost","testserver"])
 running={}
+gpu=device.Monitor()
 lock=asyncio.Lock()
 live_lock=asyncio.Lock()
 
@@ -92,6 +94,8 @@ def status(key):
         state=data.get("state","queued")
     elif (folder/"summary.json").exists():
         state="done"
+    elif data.get("state") in ("choice","colab","video"):
+        state=data["state"]
     else:
         state="error" if data.get("state")=="error" else "interrupted"
     return {**data,"key":key,"label":label,"state":state,"demo":key in DEMOS}
@@ -164,7 +168,7 @@ def download(key:str,name:str):
     if name in {"annotated.mp4","tracks.csv","stats.json","contact_sheet.jpg","tracker.json"}:
         p=source(key)/name
     elif name in {"summary.json","raw.csv","positions.csv","roster.json","names.json",
-                   "observations.csv","performance.json"}:
+                   "observations.csv","performance.json","colab.json"}:
         p=dest/name
     elif name=="rapport.html":
         s=read(dest/"summary.json")
@@ -181,8 +185,34 @@ def progress(d,state,value,text,eta_s=None):
     save(d/"status.json",dict(state=state,progress=round(value,3),message=text,eta_s=eta_s))
 
 
+def obtain(key,d,cfg):
+    """Make the exact video that will be analysed available on this computer."""
+    if cfg.get("url") and not video(key).exists() and not (d/"original.mp4").is_file():
+        from app.inputs import youtube
+        progress(d,"running",.01,"Import YouTube")
+        youtube(cfg["url"],video(key),cfg["start"],cfg["duration"])
+    prepare_media(d,lambda msg:progress(d,"running",.02,msg))
+
+
+def model_spec(cfg):
+    if cfg.get("fast"):
+        spec=settings()
+        spec.pop("generic")
+        spec.update(name=Path(spec["file"]).stem,role="player",enabled=True)
+        return spec
+    from app.model_registry import enabled_model,load_registry
+    return enabled_model(load_registry(ROOT/"models/registry.yaml"))
+
+
+def registry_path(d,cfg):
+    if not cfg.get("fast"):return ROOT/"models/registry.yaml"
+    save(d/"registry.yaml",dict(models=[model_spec(cfg)]))
+    return d/"registry.yaml"
+
+
 def worker(key):
     d=job(key)
+    processor=os.environ.get("ONZE_DEVICE") or None
     cv2.setNumThreads(1)
     try:
         cfg=read(d/"config.json")
@@ -193,22 +223,11 @@ def worker(key):
             archive(d)
             return
         else:
-            if cfg.get("url") and not video(key).exists() and not (d/"original.mp4").is_file():
-                from app.inputs import youtube
-                progress(d,"running",.01,"Import YouTube")
-                youtube(cfg["url"],video(key),cfg["start"],cfg["duration"])
-            prepare_media(d,lambda msg:progress(d,"running",.02,msg))
+            obtain(key,d,cfg)
             if not (d/"stats.json").is_file():
                 progress(d,"running",.03,"Chargement du modèle")
                 from app.pipeline import Pipeline
-                registry=ROOT/"models/registry.yaml"
-                if cfg.get("fast"):
-                    spec=settings()
-                    spec.pop("generic")
-                    spec.update(name=Path(spec["file"]).stem,role="player",enabled=True)
-                    registry=d/"registry.yaml"
-                    save(registry,dict(models=[spec]))
-                pipe=Pipeline(registry)
+                pipe=Pipeline(registry_path(d,cfg),device=processor)
                 pipe.tv=cfg["mode"]=="tv"
                 started=time.monotonic()
                 pipe.progress=lambda v: progress(d,"running",.05+.5*v,"Détection et suivi",
@@ -220,38 +239,195 @@ def worker(key):
             from app.pitch_cache import generate
             progress(d,"running",.68,"Repérage du terrain")
             generate(video(key),d,notify=lambda v:progress(d,"running",.68+.22*v,"Calibration TV"),
-                     step=read(source(key)/"stats.json")["step_frames"])
+                     step=read(source(key)/"stats.json")["step_frames"],cuda=processor!="cpu")
         progress(d,"running",.91,"Calcul tactique")
         previous=read(d/"summary.json",{})
         build(video(key),source(key),d,previous.get("manual"),tv=cfg["mode"]=="tv" and not previous.get("manual"))
         progress(d,"done",1,"Analyse disponible")
     except Exception as exc:
-        progress(d,"error",0,str(exc)[:240])
+        if processor!="cpu" and device.gpu_failure(exc):
+            reason=device.explain(exc)
+            progress(d,"choice",0,reason+" La progression est conservée. Choisissez Google Colab ou le CPU.")
+            save(d/"gpu-failure.json",dict(reason=reason))
+        else:
+            progress(d,"error",0,str(exc)[:240])
         raise
 
 
-async def run_job(key):
+async def run_job(key,processor):
     async with lock:
         d=job(key)
         with (d/"worker.log").open("ab") as f:
             proc=subprocess.Popen([sys.executable,"-u","-m","app.studio","--worker",key],
-                        env=dict(os.environ,ONZE_STORE=str(OUT),PYTHONUTF8="1",OMP_NUM_THREADS="1",OPENBLAS_NUM_THREADS="1"),
+                        env=dict(os.environ,ONZE_STORE=str(OUT),PYTHONUTF8="1",OMP_NUM_THREADS="1",OPENBLAS_NUM_THREADS="1",
+                                 ONZE_DEVICE=processor),
                         stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
             await asyncio.to_thread(proc.wait)
+        failure=read(d/"gpu-failure.json")
+        if failure:
+            (d/"gpu-failure.json").unlink()
+            gpu.failed(failure["reason"])
 
 
-def launch(key):
-    if key in running or busy(job(key)): return status(key)
-    progress(job(key),"queued",0,"En attente")
-    task=asyncio.create_task(run_job(key))
+def launch(key,processor="cpu"):
+    d=job(key)
+    if key in running or busy(d): return status(key)
+    progress(d,"queued",0,"En attente")
+    task=asyncio.create_task(run_job(key,processor))
     running[key]=task
     task.add_done_callback(lambda t:running.pop(key,None))
     return status(key)
 
 
+async def begin(key):
+    """Follow the saved preference. Stop and ask when no local GPU can do the work."""
+    d=job(key)
+    if key in running or busy(d): return status(key)
+    choice=read(d/"config.json",{}).get("device") or device.preference(OUT)
+    if key in DEMOS or (d/"stats.json").is_file():
+        # Detection is finished. Only the pitch model could still use a GPU.
+        return launch(key,"cuda" if choice!="cpu" and (gpu.snapshot() or {}).get("ok") else "cpu")
+    if choice=="cpu":return launch(key,"cpu")
+    if choice=="colab":
+        progress(d,"choice",0,"Google Colab est sélectionné. Votre accord est nécessaire avant l’export.")
+        return status(key)
+    found=await asyncio.to_thread(gpu.result)
+    if found["ok"]:return launch(key,"cuda")
+    if key not in running:progress(d,"choice",0,found["reason"]+" Choisissez où analyser cette vidéo.")
+    return status(key)
+
+
 @api.post("/api/match/{key}/resume")
 async def resume(key:str):
-    return launch(key)
+    return await begin(key)
+
+
+class Choice(BaseModel):
+    device:Literal["cuda","cpu"]
+
+@api.post("/api/match/{key}/start")
+async def start(key:str,body:Choice):
+    """Run on this computer. A CPU choice is remembered for this analysis only."""
+    d=job(key)
+    if key in DEMOS or key in running or busy(d):raise HTTPException(409,"Analyse en cours")
+    if body.device=="cuda" and not (await asyncio.to_thread(gpu.result))["ok"]:
+        raise HTTPException(409,"Le GPU n’est pas utilisable.")
+    if body.device=="cpu":save(d/"config.json",{**read(d/"config.json",{}),"device":"cpu"})
+    return launch(key,body.device)
+
+
+def device_status():
+    mode=device.preference(OUT)
+    found=gpu.snapshot()
+    return dict(mode=mode,modes=device.MODES,gpu=found,label=device.label(mode,found))
+
+@api.get("/api/device")
+def device_info():
+    return device_status()
+
+class Preference(BaseModel):
+    mode:Literal["auto","cuda","cpu","colab"]
+
+@api.put("/api/device")
+def device_choice(body:Preference):
+    device.set_preference(OUT,body.mode)
+    return device_status()
+
+@api.post("/api/device/test")
+async def device_test():
+    gpu.start()
+    await asyncio.to_thread(gpu.result)
+    return device_status()
+
+
+@api.post("/api/match/{key}/estimate")
+async def estimate(key:str):
+    """Measure a few frames on this CPU. They are kept for the analysis."""
+    d=job(key)
+    if key in DEMOS or key in running or busy(d) or (d/"stats.json").exists():raise HTTPException(409,"Analyse en cours")
+    before=read(d/"status.json",{})
+    async with lock:
+        try:
+            cfg=read(d/"config.json",{})
+            await asyncio.to_thread(obtain,key,d,cfg)
+            return await asyncio.to_thread(device.child,"estimate",d,"--registry",registry_path(d,cfg),timeout=600)
+        except (RuntimeError,ValueError,OSError,subprocess.SubprocessError) as exc:
+            raise HTTPException(422,"Estimation impossible. "+str(exc)[:160])
+        finally:
+            if key not in running:save(d/"status.json",before)
+
+
+class Consent(BaseModel):
+    consent:bool=False
+
+@api.post("/api/match/{key}/colab")
+async def colab_export(key:str,body:Consent):
+    """Create a local ZIP. The studio itself never sends it anywhere."""
+    d=job(key)
+    if not body.consent:raise HTTPException(422,"Votre accord est nécessaire : la vidéo quittera cet ordinateur.")
+    cfg=read(d/"config.json",{})
+    if key in DEMOS or cfg.get("kind")=="simulation":raise HTTPException(409,"Cette analyse ne peut pas être exportée.")
+    if key in running or busy(d):raise HTTPException(409,"Analyse en cours")
+    before=read(d/"status.json",{})
+    try:
+        async with lock:
+            version=await asyncio.to_thread(colab_job.revision)
+            await asyncio.to_thread(obtain,key,d,cfg)
+            manifest=await asyncio.to_thread(colab_job.export,d,model_spec(cfg),cfg["mode"],
+                                             d/"colab"/f"onze-{key}.zip",version["commit"])
+    except (RuntimeError,ValueError,OSError,subprocess.SubprocessError) as exc:
+        save(d/"status.json",before)
+        raise HTTPException(422,str(exc)[:240])
+    if (d/"summary.json").exists():save(d/"status.json",before)
+    else:progress(d,"colab",0,"Travail prêt. En attente des résultats Colab.")
+    return dict(key=key,models=manifest["models"],**version)
+
+@api.get("/api/match/{key}/colab/job.zip")
+def colab_download(key:str):
+    path=job(key)/"colab"/f"onze-{key}.zip"
+    if not path.is_file():raise HTTPException(404)
+    return FileResponse(path,filename=path.name,media_type="application/zip")
+
+@api.get("/api/colab/notebook")
+def colab_notebook():
+    return FileResponse(ROOT/"notebooks/Onze_Colab.ipynb",filename="Onze_Colab.ipynb",media_type="application/json")
+
+
+async def import_results(path):
+    """Check a results archive, then let the usual worker skip the detection."""
+    async with lock:
+        key,missing=await asyncio.to_thread(colab_job.receive,path,OUT,lambda k:k in running or busy(job(k)))
+    if missing:
+        progress(job(key),"video",0,"Résultats vérifiés. Ajoutez la vidéo analysée pour terminer.")
+        return status(key)
+    shutil.rmtree(job(key)/"colab",ignore_errors=True)
+    return launch(key,"cpu")
+
+async def import_video(key,path):
+    async with lock:
+        await asyncio.to_thread(colab_job.attach_video,job(key),path)
+    return launch(key,"cpu")
+
+async def received(file,action):
+    folder=OUT/".incoming"
+    folder.mkdir(exist_ok=True)
+    tmp=folder/(uuid.uuid4().hex+".upload")
+    try:
+        with tmp.open("wb") as out:
+            while block:=await file.read(1024**2):out.write(block)
+        return await action(tmp)
+    except (ValueError,OSError) as exc:
+        raise HTTPException(422,str(exc)[:240])
+    finally:tmp.unlink(missing_ok=True)
+
+@api.post("/api/colab/results")
+async def colab_results(file:UploadFile):
+    return await received(file,import_results)
+
+@api.post("/api/match/{key}/colab/video")
+async def colab_video(key:str,file:UploadFile):
+    job(key)
+    return await received(file,lambda path:import_video(key,path))
 
 
 @api.post("/api/import")
@@ -263,7 +439,7 @@ async def upload(file:UploadFile, mode:Literal["tv","fixed"]="tv", fast:bool=Fal
     with (d/"source.mp4").open("wb") as out:
         while block:=await file.read(1024**2): out.write(block)
     save(d/"config.json",dict(label=file.filename[:80],mode=mode,fast=fast))
-    return launch(key)
+    return await begin(key)
 
 
 @api.post("/api/youtube")
@@ -274,7 +450,7 @@ async def link(body:Link):
     d=OUT/key
     d.mkdir()
     save(d/"config.json",dict(label="YouTube · "+ident,**body.model_dump()))
-    return launch(key)
+    return await begin(key)
 
 
 @api.post("/api/match/{key}/calibrate")
@@ -453,4 +629,5 @@ if __name__=="__main__":
         with lease(job(task_key)) as acquired:
             if acquired:worker(task_key)
     else:
+        gpu.start()
         serve(api,"--open" in sys.argv)

@@ -8,6 +8,7 @@ from uuid import uuid4
 from nicegui import ui
 
 from app.analysis import save
+from app.colab_ui import ComputePanels
 from app.graphics import pitch_svg
 from app.playback import clock
 from app.report import fmt
@@ -35,13 +36,14 @@ SOURCES={"simulation":"Simulation Live · campus", "file":"Vidéo actuelle · in
          "camera":"Caméra de cet appareil","window":"Partager une fenêtre",
          "network":"Caméra IP · MJPEG HTTP(S)"}
 TITLES={"done":"Disponible","queued":"En attente","interrupted":"Interrompu",
-        "running":"En cours","error":"Erreur"}
+        "running":"En cours","error":"Erreur","choice":"Choix à faire","colab":"En attente de Colab",
+        "video":"Vidéo manquante"}
 DOWNLOADS={"rapport.html":"Rapport du staff","summary.json":"Synthèse tactique","stats.json":"Statistiques",
            "positions.csv":"Positions calibrées","tracks.csv":"Pistes de détection",
            "observations.csv":"Observations du ballon","performance.json":"Performances du direct",
            "raw.csv":"Détections brutes","annotated.mp4":"Vidéo annotée d’origine",
            "contact_sheet.jpg":"Planche de contrôle","tracker.json":"Paramètres du suivi",
-           "roster.json":"Effectif","names.json":"Noms saisis"}
+           "colab.json":"Exécution Google Colab","roster.json":"Effectif","names.json":"Noms saisis"}
 
 
 def table(columns,rows,**args):
@@ -59,6 +61,7 @@ class Panels:
         self.page=page
         self.api=page.api
         self.view=page.view
+        self.compute=ComputePanels(self)
         self.modal=tag(ui.dialog(),"panel")
         self.mode=None
         self.film=None
@@ -121,9 +124,11 @@ class Panels:
                     note("La simulation crée un replay local distinct. Les autres entrées du direct restent temporaires.")
                     if self.view.session:
                         button("Terminer le direct",self.page.toggle_live,"stop_circle","finish-source","outline")
+            self.compute.results_upload()
             with box("rowline"):
                 section("Bibliothèque des analyses","video_library")
                 ui.space()
+                button(self.api.device_status()["label"],self.compute.device,"memory","open-device","subtle")
                 button("Actualiser",self.reload_jobs,"refresh","refresh-library","subtle")
             self.jobs=box("stackcol","jobs")
             self.list_jobs()
@@ -155,10 +160,7 @@ class Panels:
             config=dict(label=label,mode=self.import_mode.value,fast=self.model_option.value=="fast")
             await data.save(folder/"source.mp4")
             save(folder/"config.json",config)
-            self.api.launch(key)
-            self.wait_job=key
-            await self.reload_jobs()
-            info("Vidéo reçue. Analyse en cours.")
+            await self.started(await self.api.begin(key))
         except Exception as exc:
             info(reason(exc),True)
 
@@ -167,10 +169,19 @@ class Panels:
             body=self.api.Link(url=self.url.value.strip(),start=self.start.value,duration=self.duration.value,
                                mode=self.import_mode.value,fast=self.model_option.value=="fast")
             job=await self.api.link(body)
-            self.wait_job=job["key"]
-            await self.reload_jobs()
+            await self.started(job)
         except Exception as exc:
             info(reason(exc),True)
+
+    async def started(self,job):
+        """Ask where to analyse, or follow the job that has just begun."""
+        if job["state"]=="choice":
+            await self.page.catalogue()
+            self.compute.choose(job["key"])
+            return
+        self.wait_job=job["key"]
+        await self.reload_jobs()
+        info("Vidéo reçue. Analyse en cours.")
 
     async def reload_jobs(self):
         await self.page.catalogue()
@@ -193,13 +204,21 @@ class Panels:
                         text(TITLES[state],"status")
                         if state=="done":
                             button("Ouvrir",lambda k=key:self.open_job(k),"play_arrow","job-"+key,"outline").set_enabled(not self.view.session)
+                        elif state=="choice":
+                            button("Choisir",lambda k=key:self.compute.choose(k),"alt_route","choose-"+key,"primary")
+                        elif state=="colab":
+                            button("Autre choix",lambda k=key:self.compute.choose(k),"alt_route","choose-"+key,"subtle")
+                            button("Étapes Colab",lambda k=key:self.compute.steps(k),"cloud_queue","colab-"+key,"outline")
+                        elif state=="video":
+                            button("Ajouter la vidéo",lambda k=key:self.compute.video_upload(k),"video_file","video-"+key,"primary")
                         elif state in ("interrupted","error"):
+                            button("Autre choix",lambda k=key:self.compute.choose(k),"alt_route","choose-"+key,"subtle")
                             button("Reprendre",lambda k=key:self.resume(k),"restart_alt","resume-"+key,"outline")
                     if state in ("running","queued"):
                         self.jobs_pending=True
                         progress("job-progress-"+key).set_value(job.get("progress",0))
                         note(job.get("message","En cours")+(f" · ≈ {clock(job['eta_s'])}" if job.get("eta_s") else ""))
-                    if state=="error":
+                    if state in ("error","choice","colab","video"):
                         note(job.get("message","Traitement interrompu."))
 
     def open_job(self,key):
@@ -207,9 +226,7 @@ class Panels:
         self.page.load(key)
 
     async def resume(self,key):
-        await self.api.resume(key)
-        self.wait_job=key
-        await self.reload_jobs()
+        await self.started(await self.api.resume(key))
 
     def squad(self):
         v=self.view
@@ -437,6 +454,7 @@ class Panels:
             self.render_bar=progress("render-progress")
             self.render_bar.set_visibility(False)
             self.render_link=box()
+            self.compute.origin(v.key)
             section("Fichiers de l’analyse","file_download")
             folder=self.api.job(v.key)
             source=self.api.source(v.key)
@@ -530,6 +548,7 @@ class Panels:
         if now-self.read_at<.75:
             return
         self.read_at=now
+        self.page.processor.set_text(self.compute.short())
         if self.mode=="reports" and self.film:
             self.film_status()
         if self.mode=="model":
@@ -538,7 +557,7 @@ class Panels:
         if self.wait_job or pending:
             if self.wait_job:
                 state=self.api.status(self.wait_job)
-                if state["state"] in ("done","error","interrupted"):
-                    info(state["message"],state["state"]!="done")
+                if state["state"] in ("done","error","interrupted","choice"):
+                    info(state.get("message",""),state["state"]!="done")
                     self.wait_job=None
             asyncio.create_task(self.reload_jobs())
