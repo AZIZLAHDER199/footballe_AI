@@ -7,6 +7,7 @@ import requests
 
 PITCH = ("https://huggingface.co/SzymonKulpinski/football-pitch-detection-onnx/"
          "resolve/43bbb4cae8fd525e4dbdc91f456262c7c67dbe45/football-pitch-detection.onnx")
+BASE = "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt"
 SHA = "49a3363bd132752d4b96751ab4b69eadcd5135f65fae0cc43d81ed2537b44484"
 
 
@@ -68,5 +69,4 @@ if __name__ == '__main__':
         if action=='metrica':
             get_metrica()
         if action=='base':
-            fetch("https://github.com/ultralytics/assets/releases/download/v8.3.0/yolo11n.pt",
-                  "models/yolo11n.pt")
+            fetch(BASE,"models/yolo11n.pt")
