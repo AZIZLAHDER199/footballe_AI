@@ -15,6 +15,7 @@ from ultralytics import YOLO
 
 from app.model_registry import enabled_model, load_registry
 from app.checkpoint import DetectionCache
+from app.device import DeviceFailure, explain, gpu_failure
 from app.identity import IdentityTracker
 from app.render import render
 from app.team_classifier import TeamClassifier
@@ -38,6 +39,10 @@ def _median(values: list[float]) -> float | None:
     return None if not values else float(np.median(values))
 
 
+def sampling_step(source_fps: float, sample_fps: float = 5.0) -> int:
+    return max(1, round(source_fps / sample_fps))
+
+
 def _team_majority(votes: dict[int, Counter]) -> dict[int, int]:
     return {
         track_id: min(counts, key=lambda team: (-counts[team], team))
@@ -47,16 +52,22 @@ def _team_majority(votes: dict[int, Counter]) -> dict[int, int]:
 
 
 class Pipeline:
-    def __init__(self, registry_path: str | Path) -> None:
+    def __init__(self, registry_path: str | Path, device: str | None = None) -> None:
+        """Use "cuda" or "cpu" when given. Otherwise keep the automatic choice."""
+        if device not in (None, "cuda", "cpu"):
+            raise ValueError("Unknown device")
+        cuda = torch.cuda.is_available() if device is None else device == "cuda"
+        if cuda and not torch.cuda.is_available():
+            raise DeviceFailure("GPU indisponible.")
         self.registry = load_registry(registry_path)
         self.model_config = enabled_model(self.registry, "player")
         self.custom = None
         if self.model_config["file"].endswith(".onnx") or "yolo11n.pt" in self.model_config["file"]:
             from app.accelerated import create_detector
-            self.custom = create_detector(self.model_config)
+            self.custom = create_detector(self.model_config, cuda=device != "cpu")
         else:
             self.model = YOLO(self.model_config["file"])
-        self.device = 0 if torch.cuda.is_available() else "cpu"
+        self.device = 0 if cuda else "cpu"
         if self.device=="cpu":torch.set_num_threads(max(1,min(4,int(os.getenv("ONZE_CPU_THREADS","3")))))
         self._reset()
 
@@ -72,6 +83,14 @@ class Pipeline:
         self.track_ids: set[int] = set()
 
     def _detect(self, frame: np.ndarray) -> list[dict]:
+        try:
+            return self._infer(frame)
+        except Exception as exc:
+            if self.device != "cpu" and gpu_failure(exc):
+                raise DeviceFailure(explain(exc)) from exc
+            raise
+
+    def _infer(self, frame: np.ndarray) -> list[dict]:
         if self.custom is not None:
             return self.custom(frame)
         result = self.model.predict(
@@ -204,7 +223,7 @@ class Pipeline:
         width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
         total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-        detect_step = max(1, round(source_fps / sample_fps))
+        detect_step = sampling_step(source_fps, sample_fps)
 
         self._reset()
         cache = DetectionCache(output_dir, input_path, self.model_config, detect_step)
@@ -432,7 +451,7 @@ class Pipeline:
             "model_file": self.model_config["file"],
             "imgsz": self.model_config["input_size"],
             "conf": self.model_config["threshold"],
-            "device": str(self.device),
+            "device": str(getattr(getattr(self, "custom", None), "provider", self.device)),
             "tracker": {
                 "name": "ByteTrack + motion and kit association",
                 "association": self.identity.config,

@@ -49,11 +49,11 @@ class OpenVinoDetector:
         return decode(result, mapping, frame.shape, self.labels, self.threshold, self.ball_threshold)
 
 
-def create_detector(config):
+def create_detector(config, cuda=True):
     from app.detector import Detector
     params = dict(path=config["file"], size=config["input_size"],
                   threshold=config["threshold"], ball_threshold=config.get("ball_threshold", config["threshold"]),
                   threads=config.get("threads", 3))
     if config.get("backend") == "openvino":
         return OpenVinoDetector(**params, device=config["device"])
-    return Detector(**params)
+    return Detector(**params, cuda=cuda)

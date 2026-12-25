@@ -3,7 +3,7 @@ from pathlib import Path
 from app.calibration import PitchModel,estimate
 from app.checkpoint import digest
 
-def generate(src,folder,model=None,notify=None,step=5):
+def generate(src,folder,model=None,notify=None,step=5,cuda=True):
     cap=cv2.VideoCapture(str(src))
     fps=cap.get(5)
     if fps<=0: raise ValueError("Vidéo illisible")
@@ -17,7 +17,7 @@ def generate(src,folder,model=None,notify=None,step=5):
             if index==round(second*fps/step)*step:
                 dst=path/f"{index}.json"
                 if not dst.exists():
-                    if model is None: model=PitchModel(stretch=False,threads=2)
+                    if model is None: model=PitchModel(stretch=False,threads=2,cuda=cuda)
                     ok,im=cap.retrieve()
                     if not ok: raise ValueError("Image illisible")
                     raw=model(im)
