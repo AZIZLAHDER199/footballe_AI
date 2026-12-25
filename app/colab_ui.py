@@ -9,6 +9,7 @@ from nicegui import ui
 
 from app.device import MODES
 from app.playback import clock
+from app.report import fmt
 from app.widgets import box, button, info, note, pair, reason, section, select, tag, text
 
 NOTEBOOK = "https://colab.research.google.com/github/AZIZLAHDER199/footballe_AI/blob/{commit}/notebooks/Onze_Colab.ipynb"
@@ -21,6 +22,11 @@ class ComputePanels:
     def __init__(self, panels):
         self.panels = panels
         self.api = panels.api
+
+    def say(self, message, error=False):
+        """Notify through the page: the button or upload box may be gone after a redraw."""
+        with self.panels.page.client:
+            info(message, error)
 
     # Device ---------------------------------------------------------------------
 
@@ -90,7 +96,7 @@ class ComputePanels:
         try:
             data = await self.api.estimate(key)
             message = (f"Environ {clock(data['seconds'])} de détection pour {clock(data['video_s'])} de vidéo "
-                       f"({data['ms_per_frame'] / 1000:.1f} s par image, {data['measured']} images mesurées). "
+                       f"({fmt(data['ms_per_frame'] / 1000)} s par image, {data['measured']} images mesurées). "
                        "La calibration et l’encodage s’ajoutent.")
         except Exception as exc:
             message = reason(exc)
@@ -105,7 +111,7 @@ class ComputePanels:
             self.panels.sources()
             await self.panels.reload_jobs()
         except Exception as exc:
-            info(reason(exc), True)
+            self.say(reason(exc), True)
 
     async def export(self, key):
         if not self.consent.value:
@@ -115,7 +121,7 @@ class ComputePanels:
         try:
             result = await self.api.colab_export(key, self.api.Consent(consent=True))
         except Exception as exc:
-            info(reason(exc), True)
+            self.say(reason(exc), True)
             if self.panels.mode == "choice":
                 self.go.set_text("Analyser sur Google Colab")
                 self.go.enable()
@@ -130,7 +136,7 @@ class ComputePanels:
                 manifest = self.api.colab_job.job_summary(path)
                 result = dict(self.api.colab_job.revision(), commit=manifest["commit"], models=manifest["models"])
             except (ValueError, OSError) as exc:
-                info(reason(exc), True)
+                self.say(reason(exc), True)
                 self.choose(key)
                 return
         with self.panels.open("Analyser sur Google Colab", "colab"):
@@ -172,7 +178,7 @@ class ComputePanels:
 
     def results_upload(self):
         tag(ui.upload(label="Importer les résultats Colab", auto_upload=True, on_upload=self.results,
-                      on_rejected=lambda: info("Choisissez le fichier resultats-….zip.", True))
+                      on_rejected=lambda: self.say("Choisissez le fichier resultats-….zip.", True))
             .props("accept=.zip flat"), "colab-results").classes("fill")
 
     def video_upload(self, key):
@@ -189,10 +195,10 @@ class ComputePanels:
         tmp = folder / (uuid4().hex + ".upload")
         try:
             await event.file.save(tmp)
-            info("Fichier reçu. Vérification en cours.")
+            self.say("Fichier reçu. Vérification en cours.")
             return await action(tmp)
         except Exception as exc:
-            info(reason(exc), True)
+            self.say(reason(exc), True)
         finally:
             tmp.unlink(missing_ok=True)
 
@@ -206,7 +212,7 @@ class ComputePanels:
         else:
             self.panels.wait_job = state["key"]
             self.panels.sources()
-            info("Résultats vérifiés. Calcul des statistiques sur ce PC.")
+            self.say("Résultats vérifiés. Calcul des statistiques sur ce PC.")
 
     async def video(self, key, event):
         state = await self._receive(event, lambda path: self.api.import_video(key, path))

@@ -181,7 +181,7 @@ class Panels:
             return
         self.wait_job=job["key"]
         await self.reload_jobs()
-        info("Vidéo reçue. Analyse en cours.")
+        self.compute.say("Analyse en cours.")
 
     async def reload_jobs(self):
         await self.page.catalogue()
