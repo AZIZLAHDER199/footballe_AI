@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="948" height="36" viewBox="0 0 948 36" role="img" aria-labelledby="stack">
+  <title id="stack">Python 3.12, YOLO, PyTorch, OpenCV, ONNX Runtime, FastAPI, NiceGUI</title>
+  <style>rect{fill:#15212b}text{fill:#f4f8ff;font:600 17px Arial,Helvetica,sans-serif;text-anchor:middle}</style>
+  <g transform="translate(0)"><rect width="154" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#ffd765"/><text x="85" y="24">Python 3.12</text></g>
+  <g transform="translate(163)"><rect width="95" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#cf9fff"/><text x="55.5" y="24">YOLO</text></g>
+  <g transform="translate(267)"><rect width="118" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#ff825f"/><text x="67" y="24">PyTorch</text></g>
+  <g transform="translate(394)"><rect width="116" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#54caff"/><text x="66" y="24">OpenCV</text></g>
+  <g transform="translate(519)"><rect width="180" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#69e7b0"/><text x="98" y="24">ONNX Runtime</text></g>
+  <g transform="translate(708)"><rect width="113" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#34d9bf"/><text x="64.5" y="24">FastAPI</text></g>
+  <g transform="translate(830)"><rect width="118" height="36" rx="9"/><circle cx="17" cy="18" r="5" fill="#9db6ff"/><text x="67" y="24">NiceGUI</text></g>
+</svg>

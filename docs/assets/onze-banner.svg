@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="352" viewBox="0 0 1440 352" role="img" aria-labelledby="title desc">
+  <title id="title">ONZE · Football analysis studio</title>
+  <desc id="desc">The ONZE mark beside a tactical illustration of a passing move down the right wing.</desc>
+  <defs>
+    <linearGradient id="night" x2="1" y2=".2">
+      <stop stop-color="#0c111a"/><stop offset=".52" stop-color="#101e27"/><stop offset="1" stop-color="#06352f"/>
+    </linearGradient>
+    <linearGradient id="fade">
+      <stop stop-color="#101e27"/><stop offset="1" stop-color="#101e27" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#b1fff0" stroke-opacity=".09"/>
+    </pattern>
+    <pattern id="grass" width="104" height="352" patternUnits="userSpaceOnUse">
+      <rect width="52" height="352" fill="#72ffcd" fill-opacity=".035"/>
+    </pattern>
+    <g id="blue"><circle r="12" fill="#111e2b"/><circle r="8" fill="#59b0ff" stroke="#b1dcff" stroke-width="2"/></g>
+    <g id="orange"><circle r="11" fill="#10232c"/><circle r="7" fill="#ff924d" stroke="#ffbf8d" stroke-width="2"/></g>
+  </defs>
+  <rect width="1440" height="352" rx="22" fill="url(#night)"/>
+  <path fill="url(#grid)" d="M20 0H1420V352H20Z"/>
+  <g transform="translate(752 -21)">
+    <rect width="624" height="394" fill="url(#grass)"/>
+    <g stroke="#71dcc1" stroke-width="2" opacity=".43" fill="none">
+      <path d="M0 0H624V394H0ZM312 0V394M0 81H98V313H0M0 143H34V251H0M624 81H526V313H624M624 143H590V251H624"/>
+      <circle cx="312" cy="197" r="53"/>
+      <path d="M98 155Q140 197 98 239M526 155Q484 197 526 239"/>
+      <path stroke-width="6" stroke-linecap="round" d="M312 197h.1M65 197h.1M559 197h.1"/>
+    </g>
+    <path d="M15 333L173 285 257 179 365 294 449 197 551 302" fill="none" stroke="#70ffc7" stroke-width="2.5" stroke-dasharray="8 7"/>
+    <path d="M257 179L365 294 449 197Z" fill="#38e9b7" opacity=".09"/>
+    <use href="#blue" x="107" y="138"/><use href="#blue" x="173" y="285"/>
+    <use href="#blue" x="244" y="59"/><use href="#blue" x="257" y="179"/>
+    <use href="#blue" x="365" y="294"/><use href="#blue" x="449" y="197"/>
+    <use href="#blue" x="481" y="84"/><use href="#blue" x="551" y="302"/>
+    <use href="#orange" x="186" y="202"/><use href="#orange" x="323" y="110"/>
+    <use href="#orange" x="381" y="210"/><use href="#orange" x="463" y="313"/>
+    <use href="#orange" x="480" y="172"/><use href="#orange" x="538" y="240"/>
+    <use href="#orange" x="565" y="118"/><use href="#orange" x="606" y="202"/>
+    <circle cx="551" cy="302" r="22" fill="none" stroke="#4ef6bc" stroke-width="2.5"/>
+    <circle cx="551" cy="302" r="32" fill="none" stroke="#4ef6bc" opacity=".28"/>
+    <circle cx="567" cy="289" r="6" fill="#fff"/>
+    <path d="M573 277Q610 228 545 167M547 185L545 167 562 173" fill="none" stroke="#f4fffc" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <rect x="665" width="164" height="352" fill="url(#fade)"/>
+  <g transform="translate(71 61) scale(3.2)">
+    <rect x="1" y="1" width="46" height="46" rx="11" fill="#13181f" stroke="#293743"/>
+    <path fill="#10b981" d="M16 10h10L15 38H5zm16 0h10L31 38H21z"/>
+  </g>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text transform="translate(245 188) skewX(-10)" font-weight="900" letter-spacing="-6" font-size="144" fill="#f7fbff">ONZE</text>
+    <text x="80" y="279" font-size="42" font-weight="600" fill="#a9f5d7">Football analysis studio</text>
+  </g>
+</svg>

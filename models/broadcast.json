@@ -1,0 +1,12 @@
+{
+  "min_pitch_fraction": 0.25,
+  "max_median_height_frac": 0.45,
+  "hsv_lower": [35, 40, 40],
+  "hsv_upper": [90, 255, 255],
+  "check_var_banner": true,
+  "banner_options": {
+    "lower": [68, 120, 170],
+    "upper": [88, 255, 255]
+  },
+  "hold_seconds": 5.5
+}
